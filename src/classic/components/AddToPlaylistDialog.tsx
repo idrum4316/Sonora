@@ -90,8 +90,9 @@ export function AddToPlaylistDialog({
       bumpPlaylistVersion();
       setSuccessName(pl.name);
       setResult({ added, skipped });
-      if (added === 0) {
-        // Nothing changed, so this isn't a success. It stays up longer, to be read.
+      if (added === 0 && skipped > 0) {
+        // Every song was already there, so nothing changed and this isn't a success. It stays up
+        // longer, to be read. An empty selection skips nothing, so it is still a plain success.
         setState('notice');
         setTimeout(onClose, 2000);
       } else {
