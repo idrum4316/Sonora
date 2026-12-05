@@ -221,6 +221,11 @@
 .playlist-dialog-success strong {
   color: var(--text-primary);
 }
+/* Nothing was added, so it's a notice rather than a success */
+.playlist-dialog-success.is-notice .playlist-dialog-success-icon {
+  background: var(--surface-2);
+  color: var(--text-secondary);
+}
 
 /* Confirm dialog actions */
 .playlist-dialog-confirm-actions {

@@ -15,6 +15,16 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : 'the server said no';
 }
 
+/**
+ * What to say after adding to a playlist: everything went in, some songs were already there, or
+ * none of them were. `what` names the selection, and `picked` counts its different songs.
+ */
+function addedText(added: number, skipped: number, playlist: string, what: string, picked: number): string {
+  if (!skipped) return `Added ${what} to ${playlist}`;
+  if (!added) return picked === 1 ? `Already in ${playlist}` : `All ${plural(picked, 'track')} already in ${playlist}`;
+  return `Added ${plural(added, 'track')} to ${playlist}, skipped ${plural(skipped, 'duplicate')}`;
+}
+
 /** Adds songs to one of your playlists, or to a new one. Opened with `openPick` from anywhere. */
 export function PlaylistPicker() {
   const pick = useUi(s => s.pick);
@@ -35,6 +45,8 @@ function Picker({ pick }: { pick: PlaylistPick }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const songIds = pick.songs.map(s => s.id);
   const what = pick.songs.length === 1 ? pick.title : plural(pick.songs.length, 'track');
+  // Repeats in the selection are skipped too, so they don't count as different songs.
+  const picked = new Set(songIds).size;
 
   useEffect(() => {
     if (!config) return;
@@ -67,8 +79,8 @@ function Picker({ pick }: { pick: PlaylistPick }) {
     if (!config || busy) return;
     setBusy(playlist.id);
     try {
-      await addToPlaylist(config, playlist.id, songIds);
-      finish(`Added ${what} to ${playlist.name}`);
+      const { added, skipped } = await addToPlaylist(config, playlist.id, songIds);
+      finish(addedText(added, skipped, playlist.name, what, picked));
     } catch (e) {
       // Long lists go in batches, so even a failure may have changed the playlist.
       useStore.getState().bumpPlaylistVersion();
