@@ -365,11 +365,13 @@ export async function createPlaylist(
   name: string,
   songIds: string[] = [],
 ): Promise<PlaylistDetail> {
+  // A new playlist is empty, so only repeats within the list itself can be duplicates.
+  const unique = [...new Set(songIds)];
   const url = buildUrl(config, 'createPlaylist');
   const params = new URLSearchParams();
   // Auth params are already in the url, add additional params
   params.append('name', name);
-  for (const sid of songIds.slice(0, PLAYLIST_BATCH)) params.append('songId', sid);
+  for (const sid of unique.slice(0, PLAYLIST_BATCH)) params.append('songId', sid);
 
   const fullUrl = `${url}&${params}`;
   const res = await fetch(fullUrl);
@@ -377,21 +379,43 @@ export async function createPlaylist(
   const json = await res.json();
   const sr = json['subsonic-response'];
   if (sr.status !== 'ok') throw new Error(sr.error?.message ?? 'Subsonic error');
-  if (songIds.length > PLAYLIST_BATCH) await addToPlaylist(config, sr.playlist.id, songIds.slice(PLAYLIST_BATCH));
+  if (unique.length > PLAYLIST_BATCH) await addToPlaylist(config, sr.playlist.id, unique.slice(PLAYLIST_BATCH));
   return sr.playlist;
 }
 
-/** Add songs to an existing playlist by index. Uses updatePlaylist with songIdToAdd. */
+/** What an add to a playlist did: how many songs went in, and how many were left out as duplicates. */
+export interface AddToPlaylistResult {
+  added: number;
+  skipped: number;
+}
+
+/**
+ * Add songs to an existing playlist, skipping any it already holds. Uses updatePlaylist with
+ * songIdToAdd, which doesn't check for duplicates itself, so they're filtered out here: songs
+ * matched by id only, both against the playlist and against the rest of this selection.
+ */
 export async function addToPlaylist(
   config: SubsonicConfig,
   playlistId: string,
   songIds: string[],
-): Promise<void> {
-  for (let i = 0; i < songIds.length; i += PLAYLIST_BATCH) {
+): Promise<AddToPlaylistResult> {
+  const playlist = await getPlaylist(config, playlistId);
+  const present = new Set((playlist?.entry ?? []).map(song => song.id));
+  const fresh: string[] = [];
+  let skipped = 0;
+  for (const sid of songIds) {
+    if (present.has(sid)) skipped++;
+    else {
+      present.add(sid);
+      fresh.push(sid);
+    }
+  }
+
+  for (let i = 0; i < fresh.length; i += PLAYLIST_BATCH) {
     const url = buildUrl(config, 'updatePlaylist');
     const params = new URLSearchParams();
     params.append('playlistId', playlistId);
-    for (const sid of songIds.slice(i, i + PLAYLIST_BATCH)) params.append('songIdToAdd', sid);
+    for (const sid of fresh.slice(i, i + PLAYLIST_BATCH)) params.append('songIdToAdd', sid);
 
     const fullUrl = `${url}&${params}`;
     const res = await fetch(fullUrl);
@@ -400,6 +424,7 @@ export async function addToPlaylist(
     const sr = json['subsonic-response'];
     if (sr.status !== 'ok') throw new Error(sr.error?.message ?? 'Subsonic error');
   }
+  return { added: fresh.length, skipped };
 }
 
 /** Remove songs from a playlist by their indices (0-based). */
