@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../../core/store';
+import { plural } from '../../core/format';
 import { getPlaylists, createPlaylist, addToPlaylist } from '../../core/subsonic';
 
 import type { Playlist } from '../../core/subsonic';
@@ -19,6 +20,12 @@ const IconCheck = () => (
   </svg>
 );
 
+const IconInfo = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" />
+  </svg>
+);
+
 const IconPlaylist = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" />
@@ -27,7 +34,8 @@ const IconPlaylist = () => (
 );
 
 /* ── State type for success feedback ────────────────────────── */
-type DialogState = 'idle' | 'loading' | 'creating' | 'adding' | 'success';
+/** `notice`: every song was already in the playlist, so nothing was added. */
+type DialogState = 'idle' | 'loading' | 'creating' | 'adding' | 'success' | 'notice';
 
 /* ── Dialog ─────────────────────────────────────────────────── */
 export function AddToPlaylistDialog({
@@ -47,6 +55,7 @@ export function AddToPlaylistDialog({
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState('');
   const [successName, setSuccessName] = useState('');
+  const [result, setResult] = useState<{ added: number; skipped: number } | null>(null);
 
   // Load playlists
   useEffect(() => {
@@ -77,11 +86,18 @@ export function AddToPlaylistDialog({
   const handleAdd = useCallback(async (pl: Playlist) => {
     setState('adding');
     try {
-      await addToPlaylist(config, pl.id, songIds);
+      const { added, skipped } = await addToPlaylist(config, pl.id, songIds);
       bumpPlaylistVersion();
       setSuccessName(pl.name);
-      setState('success');
-      setTimeout(onClose, 900);
+      setResult({ added, skipped });
+      if (added === 0) {
+        // Nothing changed, so this isn't a success. It stays up longer, to be read.
+        setState('notice');
+        setTimeout(onClose, 2000);
+      } else {
+        setState('success');
+        setTimeout(onClose, 900);
+      }
     } catch (err) {
       console.error(err);
       setState('idle');
@@ -108,14 +124,29 @@ export function AddToPlaylistDialog({
 
   const busy = state === 'loading' || state === 'adding' || state === 'creating';
 
+  // How many different songs were picked, as repeats in the selection count as skipped duplicates.
+  const picked = new Set(songIds).size;
+
+  const outcome = () => {
+    if (state === 'notice') {
+      return picked === 1
+        ? <>Already in <strong>{successName}</strong></>
+        : <>All {plural(picked, 'track')} already in <strong>{successName}</strong></>;
+    }
+    if (result?.skipped) {
+      return <>Added {result.added} to <strong>{successName}</strong>, skipped {plural(result.skipped, 'duplicate')}</>;
+    }
+    return <>Added to <strong>{successName}</strong></>;
+  };
+
   return createPortal(
     <div className="playlist-dialog-backdrop" onMouseDown={handleBackdrop}>
       <div ref={panelRef} className="playlist-dialog" role="dialog" aria-label="Add to playlist">
-        {/* Success state */}
-        {state === 'success' ? (
-          <div className="playlist-dialog-success">
-            <div className="playlist-dialog-success-icon"><IconCheck /></div>
-            <p>Added to <strong>{successName}</strong></p>
+        {/* Outcome state */}
+        {state === 'success' || state === 'notice' ? (
+          <div className={`playlist-dialog-success${state === 'notice' ? ' is-notice' : ''}`} role="status">
+            <div className="playlist-dialog-success-icon">{state === 'notice' ? <IconInfo /> : <IconCheck />}</div>
+            <p>{outcome()}</p>
           </div>
         ) : (
           <>

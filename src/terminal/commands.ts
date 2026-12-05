@@ -316,8 +316,18 @@ async function addToExisting(playlist: Playlist, item: Item) {
       setStatus(`${itemName(item)} has no tracks`, true);
       return;
     }
-    await addToPlaylist(config, playlist.id, songs.map(song => song.id));
-    setStatus(`added ${plural(songs.length, 'track')} to ${playlist.name}`);
+    const ids = songs.map(song => song.id);
+    const { added, skipped } = await addToPlaylist(config, playlist.id, ids);
+    if (!skipped) {
+      setStatus(`added ${plural(songs.length, 'track')} to ${playlist.name}`);
+    } else if (!added) {
+      // Nothing changed, so it isn't a success: repeats in the selection don't count as different songs.
+      const picked = new Set(ids).size;
+      const text = picked === 1 ? `already in ${playlist.name}` : `all ${plural(picked, 'track')} already in ${playlist.name}`;
+      setStatus(text, true);
+    } else {
+      setStatus(`added ${plural(added, 'track')} to ${playlist.name}, skipped ${plural(skipped, 'duplicate')}`);
+    }
   } catch (e) {
     setStatus(`couldn't add to ${playlist.name}: ${errorText(e)}`, true);
   }
